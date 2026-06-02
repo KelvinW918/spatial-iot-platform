@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Spatial IoT Dashboard</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #1a1a1a;
+            color: #fff;
+        }
+        #header {
+            padding: 15px;
+            background-color: #111;
+            text-align: center;
+            border-bottom: 2px solid #00ff66;
+        }
+        #header h1 { margin: 0; font-size: 20px; color: #00ff66; }
+        #header p { margin: 5px 0 0 0; font-size: 12px; color: #aaa; }
+        #map {
+            height: calc(100vh - 70px);
+            width: 100vw;
+        }
+        /* Estilos para los Popups del mapa */
+        .leaflet-popup-content-wrapper {
+            background-color: #222;
+            color: #fff;
+            border: 1px solid #444;
+        }
+        .leaflet-popup-tip { background-color: #222; }
+    </style>
+</head>
+<body>
+
+    <div id="header">
+        <h1>Plataforma de Telemetría IoT & Geofencing en Tiempo Real</h1>
+        <p>Actualizando posiciones activas desde FastAPI y PostGIS cada 3 segundos...</p>
+    </div>
+
+    <div id="map"></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // Inicializar el mapa centrado en la zona de simulación (Bogotá)
+        const map = L.map('map').setView([4.6486, -74.0581], 13);
+
+        // Añadir capa de mapa oscuro (estilo Dark Mode para ingenieros)
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+            subdomains: 'abcd',
+            maxZoom: 20
+        }).addTo(map);
+
+        // Grupo de marcadores para poder limpiarlos e ir refrescando
+        let markersGroup = L.layerGroup().addTo(map);
+
+        // Función asíncrona para consultar la API GeoJSON
+        async function fetchVehiclePositions() {
+            try {
+                const response = await fetch('http://127.0.0.1:8000/api/v1/vehicles/latest');
+                const data = await response.json();
+                
+                // Limpiar marcadores viejos del mapa
+                markersGroup.clearLayers();
+
+                // Recorrer los Features del GeoJSON devuelto por tu FastAPI
+                data.features.forEach(feature => {
+                    const coords = feature.geometry.coordinates; // [longitud, latitud]
+                    const props = feature.properties;
+
+                    // Determinar el color del marcador según la velocidad (Alerta visual)
+                    let markerColor = "#00ff66"; // Verde (Normal)
+                    if (props.speed > 50) {
+                        markerColor = "#ff3333"; // Rojo (Exceso de velocidad)
+                    } else if (props.speed > 30) {
+                        markerColor = "#ffaa00"; // Naranja (Advertencia)
+                    }
+
+                    // Crear un marcador circular personalizado en el mapa
+                    const marker = L.circleMarker([coords[1], coords[0]], {
+                        radius: 6,
+                        fillColor: markerColor,
+                        color: "#fff",
+                        weight: 1,
+                        opacity: 1,
+                        fillOpacity: 0.8
+                    });
+
+                    // Añadir un popup interactivo con la información del vehículo
+                    marker.bindPopup(`
+                        <strong>Vehículo ID:</strong><br><span style="font-size:11px; color:#aaa;">${props.vehicle_id}</span><br><br>
+                        <strong>Velocidad:</strong> ${props.speed.toFixed(2)} km/h<br>
+                        <strong>Reporte:</strong> ${new Date(props.timestamp).toLocaleTimeString()}
+                    `);
+
+                    // Agregar al grupo del mapa
+                    markersGroup.addLayer(marker);
+                });
+
+            } catch (error) {
+                console.error("Error consumiendo la API de telemetría:", error);
+            }
+        }
+
+        // Ejecutar inmediatamente al cargar la página
+        fetchVehiclePositions();
+
+        // Configurar bucle de actualización en tiempo real (Cada 3 segundos)
+        setInterval(fetchVehiclePositions, 3000);
+    </script>
+</body>
+</html>

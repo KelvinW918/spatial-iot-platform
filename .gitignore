@@ -1,0 +1,25 @@
+# Entorno virtual
+.venv/
+venv/
+env/
+ENV/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+
+# Configuración de editores (VS Code / JetBrains)
+.vscode/
+.idea/
+
+# Variables de entorno y secretos
+.env
+*.env
+
+# Archivos temporales del sistema operativo
+Thumbs.db
+ehthumbs.db
+Desktop.ini

@@ -1,0 +1,68 @@
+version: '3.8'
+
+services:
+  # --- 1. BASE DE DATOS GEOSPACIAL Y TEMPORAL (STANDALONE CON POSTGIS) ---
+  postgres_timescale:
+    image: timescale/timescaledb-ha:pg16
+    container_name: postgres_timescale
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: supersecretpassword
+      POSTGRES_MULTIPLE_DATABASES: "spatial_iot_db"
+      # Forzamos el modo Standalone para evitar el proxy de Patroni y abrir sockets binarios planos
+      STANDALONE: "true"
+    ports:
+      - "5435:5432"
+    volumes:
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  # --- 2. BUS DE EVENTOS EN TIEMPO REAL (REDPANDA) ---
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v23.3.5
+    container_name: redpanda
+    command:
+      - redpanda start
+      - --smp 1
+      - --memory 512M
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092
+    ports:
+      - "19092:19092"
+    restart: unless-stopped
+
+  # --- 3. INTERFAZ WEB PARA VER LOS DATOS (PUERTO 8089) ---
+  redpanda-console:
+    image: docker.redpanda.com/redpandadata/console:v2.4.3
+    container_name: redpanda_console
+    environment:
+      KAFKA_BROKERS: "redpanda:9092"
+    ports:
+      - "8089:8080"
+    depends_on:
+      - redpanda
+    restart: unless-stopped
+
+  # --- 4. ORQUESTADOR DE PIPELINES DE DATOS (APACHE AIRFLOW) ---
+  airflow:
+    image: apache/airflow:2.8.1-python3.11
+    container_name: airflow_orchestrator
+    environment:
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+      - AIRFLOW__CORE__EXECUTOR=SequentialExecutor
+      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=sqlite:////opt/airflow/airflow.db
+    volumes:
+      - ./apps/airflow/dags:/opt/airflow/dags
+      - ./apps/airflow/logs:/opt/airflow/logs
+      - ./apps/airflow/plugins:/opt/airflow/plugins
+    ports:
+      - "8080:8080"
+    command: standalone
+    depends_on:
+      - postgres_timescale
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+    driver: local
